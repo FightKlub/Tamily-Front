@@ -1,72 +1,55 @@
-import { createClient } from "@supabase/supabase-js";
-import { SUPABASE_KEY, SUPABASE_URL } from "./config";
-import type { Author, Entry, Mode, MonthData } from "./types";
+// Everything goes to the local server that also serves this page (Tamily-back, app/).
+import type { Author, DayFiles, Entry, Mode, MonthData, Run, RunDetail } from "./types";
 
-// Every call reports whether Supabase could be reached: a paused project answers 540 or not at all.
-type Listener = (reachable: boolean) => void;
-const listeners = new Set<Listener>();
-export function onReachable(fn: Listener): () => void {
-  listeners.add(fn);
-  return () => void listeners.delete(fn);
-}
-
-export async function watchedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  try {
-    const r = await fetch(input, init);
-    listeners.forEach((fn) => fn(r.status !== 540));
-    return r;
-  } catch (e) {
-    if (!(e instanceof DOMException && e.name === "AbortError")) listeners.forEach((fn) => fn(false));
-    throw e;
-  }
-}
-
-export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: watchedFetch } });
-
+/** `status` 0 = the server did not answer at all (Tamily is not running). */
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
   }
 }
 
-async function call<T>(action: string, body: object = {}): Promise<T> {
-  const { data } = await supabase.auth.getSession();
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let r: Response;
   try {
-    r = await watchedFetch(`${SUPABASE_URL}/functions/v1/tamily-api`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json", apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${data.session?.access_token ?? ""}`,
-      },
-      body: JSON.stringify({ action, ...body }),
-    });
+    r = await fetch(path, { cache: "no-store", ...init });
   } catch {
-    throw new ApiError("Could not reach Supabase.", 0);
+    throw new ApiError("Tamily is not running.", 0);
   }
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiError(out.error ?? `Error ${r.status}`, r.status);
   return out as T;
 }
-
-type Saved = { sha: string; commit: string | null };
-export const api = {
-  load: (month: string) => call<MonthData>("load", { month }),
-  saveEntry: (entry: Entry, sha: string | null) =>
-    call<Saved & { entries: Entry[] }>("save_entry", { entry, sha }),
-  saveAuthor: (a: Pick<Author, "id" | "name_ta">, sha: string) =>
-    call<Saved>("save_author", { ...a, sha }),
-  saveStyles: (text: string, sha: string) => call<Saved>("save_styles", { text, sha }),
-  draft: (quote: string, author: string, source: string) =>
-    call<{ translation_en: string; meaning: string }>("draft", { quote, author, source }),
-  create: (date: string, mode: Mode = "create", simulate?: string) =>
-    call<{ job: number }>("create", { date, mode, simulate }),
-  retry: (run_key: string, stage: string) => call<{ job: number }>("retry", { run_key, stage }),
-  remove: (date: string) => call<{ deleted: string[] }>("delete", { date }),
+const get = <T>(path: string, query: Record<string, string> = {}) => {
+  const q = new URLSearchParams(query).toString();
+  return call<T>(q ? `${path}?${q}` : path);
 };
+const post = <T>(path: string, body: object) => call<T>(path, {
+  method: "POST", body: JSON.stringify(body),
+  headers: { "Content-Type": "application/json", "X-Tamily": "1" } });
+
+/** `push_note`: saved here, but not on GitHub yet. */
+export type Saved = { sha: string; commit: string | null; pushed: boolean; push_note: string | null };
+export const api = {
+  month: (m: string) => get<MonthData>("/api/month", { m }),
+  saveEntry: (entry: Entry, sha: string | null) =>
+    post<Saved & { entries: Entry[] }>("/api/save_entry", { entry, sha }),
+  saveAuthor: (a: Pick<Author, "id" | "name_ta">, sha: string) =>
+    post<Saved>("/api/save_author", { ...a, sha }),
+  saveStyles: (text: string, sha: string) => post<Saved>("/api/save_styles", { text, sha }),
+  draft: (quote: string, author: string, source: string) =>
+    post<{ translation_en: string; meaning: string }>("/api/draft", { quote, author, source }),
+  create: (date: string, mode: Mode = "create", simulate?: string) =>
+    post<{ run: string }>("/api/create", { date, mode, simulate }),
+  retry: (run: string, stage: string) => post<{ run: string }>("/api/retry", { run, stage }),
+  runs: () => get<{ runs: Run[]; active: string | null }>("/api/runs"),
+  run: (key: string) => get<RunDetail>(`/api/runs/${encodeURIComponent(key)}`),
+  day: (d: string) => get<DayFiles>("/api/day", { d }),
+  openFolder: (date: string) => post<{ opened: string }>("/api/open_folder", { date }),
+  remove: (date: string) => post<{ deleted: string[] }>("/api/delete", { date }),
+};
+export const videoUrl = (f: DayFiles) => `/api/files/${f.date}/short.mp4?v=${f.version}`;
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** Is Supabase there at all? The answer reaches the listeners. */
-export const ping = () => watchedFetch(`${SUPABASE_URL}/auth/v1/health`, {
-  headers: { apikey: SUPABASE_KEY } }).catch(() => undefined);
+/** The message after a save, with the push note if GitHub does not have it yet. */
+export const savedText = (ok: string, s: Pick<Saved, "push_note">) =>
+  s.push_note ? `${ok} ${s.push_note}` : ok;

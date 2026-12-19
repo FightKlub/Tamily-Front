@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, message, supabase } from "@/lib/api";
+import { api, message } from "@/lib/api";
+import { TRIAL_DATE } from "@/lib/config";
 import { dayLabel, daysOf, emptyEntry, localDay, missingDays, sameEntry, shiftMonth } from "@/lib/month";
-import { isActive } from "@/lib/progress";
 import type { Entry, MonthData } from "@/lib/types";
-import { useRuns, workerOnline } from "@/lib/useRuns";
+import { useRuns } from "@/lib/useRuns";
 import EntryForm from "./EntryForm";
 import Result from "./Result";
 import Runs from "./Runs";
@@ -13,7 +13,7 @@ import Styles from "./Styles";
 type Tab = "month" | "runs" | "styles";
 const LEAVE = "You have changes that are not saved. Leave them?";
 
-export default function App({ email }: { email: string }) {
+export default function App() {
   const [today] = useState(() => localDay(new Date()));
   const [month, setMonth] = useState(today.slice(0, 7));
   const [day, setDay] = useState(today);
@@ -22,19 +22,20 @@ export default function App({ email }: { email: string }) {
   const [edit, setEdit] = useState<Entry | null>(null);
   const [styles, setStyles] = useState<string | null>(null);
   const [problem, setProblem] = useState<Error | null>(null);
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
   const runs = useRuns(picked);
 
   useEffect(() => {
     let live = true;
-    api.load(month).then(
+    if (runs.offline) return; // read again as soon as Tamily answers
+    api.month(month).then(
       (value) => { if (live) { setData({ month, value }); setProblem(null); } },
       (e) => { if (live) setProblem(e); });
     return () => { live = false; };
-  }, [month, tries]);
+  }, [month, tries, runs.offline]);
 
-  const reload = useCallback(async () => setData({ month, value: await api.load(month) }), [month]);
+  const reload = useCallback(async () => setData({ month, value: await api.month(month) }), [month]);
   const value = data?.month === month ? data.value : null;
   const saved = value?.entries.find((e) => e.date === day) ?? emptyEntry(day);
   const shown = edit?.date === day ? edit : saved;
@@ -60,24 +61,15 @@ export default function App({ email }: { email: string }) {
     setMonth(m);
     setDay(m === today.slice(0, 7) ? today : `${m}-01`);
   };
-  const created = () => { setPicked(null); runs.refresh(); setTab("runs"); };
+  const started = () => { setPicked(null); runs.refresh(); setTab("runs"); };
 
-  if (problem instanceof ApiError && problem.status === 403) {
-    return <main><section className="card stack login">
-      <h1>Tamily</h1>
-      <p className="note bad">This account has no access.</p>
-      <p className="soft">Signed in as {email}. Only the owner&apos;s account can use this site.</p>
-      <button onClick={() => supabase.auth.signOut()}>Log out</button>
-    </section></main>;
-  }
-
-  const active = runs.runs.some((r) => r.kind === "short" && isActive(r.shown_state));
-  const queued = runs.jobs.some((j) =>
-    j.entry_date === day && (j.state === "queued" || j.state === "claimed"));
-  const lastRun = runs.runs.find((r) => r.kind === "short" && r.entry_date === day);
+  const going = runs.runs.find((x) => x.run === runs.active);
+  const busyWith = going ? `A Short is being made (${going.date === TRIAL_DATE ? "test run"
+    : dayLabel(going.date)}). Wait until it is finished.` : null;
+  const lastRun = runs.runs.find((x) => x.date === day);
   const gaps = value ? missingDays(month, value.entries, today) : [];
   const tabs: [Tab, string][] = [
-    ["month", "Month"], ["runs", active ? "Progress ●" : "Progress"], ["styles", "Styles"]];
+    ["month", "Month"], ["runs", going ? "Progress ●" : "Progress"], ["styles", "Styles"]];
 
   return (
     <>
@@ -85,18 +77,15 @@ export default function App({ email }: { email: string }) {
         <h1>Tamily</h1>
         <nav className="row">{tabs.map(([t, label]) =>
           <button key={t} aria-current={tab === t} onClick={() => setTab(t)}>{label}</button>)}</nav>
-        <div className="row right">
-          {runs.readAt > 0 && <span className={`badge ${workerOnline(runs) ? "done" : "waiting"}`}>
-            PC worker {workerOnline(runs) ? "on" : "off"}</span>}
-          <button onClick={() => { if (!dirty || confirm(LEAVE)) void supabase.auth.signOut(); }}>Log out</button>
-        </div>
       </header>
       <main>
-        {problem && <div role="alert" className="note bad row between"><span>{message(problem)}</span>
+        {runs.offline && <p role="alert" className="note bad"><b>Tamily is not running.</b> Double-click the
+          Tamily shortcut on your Desktop. This page goes on by itself when it is back.</p>}
+        {problem && !runs.offline && <div role="alert" className="note bad row between"><span>{message(problem)}</span>
           <button onClick={() => setTries(tries + 1)}>Try again</button></div>}
-        {tab === "runs" ? <Runs state={runs} picked={picked} onPick={setPicked} refresh={runs.refresh}
+        {tab === "runs" ? <Runs state={runs} busyWith={busyWith} onPick={setPicked} refresh={runs.refresh}
           entries={value?.entries ?? []} onStyles={() => setTab("styles")} />
-          : !value ? (!problem && <p className="soft">Loading…</p>)
+          : !value ? (!problem && !runs.offline && <p className="soft">Loading…</p>)
           : tab === "styles" ? <Styles data={value} text={styles ?? value.stylesText} setText={setStyles}
             reload={reload} />
           : <div className="month">
@@ -122,13 +111,14 @@ export default function App({ email }: { email: string }) {
             </section>
             <div className="stack">
               <EntryForm key={day} saved={saved} data={value} edit={shown} setEdit={setEdit} reload={reload}
-                onCreated={created} queued={queued}
+                onStarted={started} busyWith={busyWith}
                 onSaved={(entries, sha) => {
                   setData({ month, value: { ...value, entries, contentSha: sha } });
                   setEdit(null);
                 }} />
-              {lastRun && <Result key={`${day}-${lastRun.id}-${lastRun.shown_state}`} date={day}
-                busy={queued} old={lastRun.shown_state !== "done"} onQueued={created} />}
+              <Result key={`${day}-${lastRun?.run}-${lastRun?.state}`} date={day}
+                old={!!lastRun && lastRun.state !== "done"} busyWith={busyWith}
+                ownColour={!!saved.background} onStarted={started} />
             </div>
           </div>}
       </main>

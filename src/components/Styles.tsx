@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { api, message } from "@/lib/api";
+import { api, message, savedText } from "@/lib/api";
 import type { MonthData } from "@/lib/types";
 
 const COLOUR = /name:\s*"?([^,"}\n]+)"?\s*,\s*hex:\s*"(#[0-9a-fA-F]{6})"/g;
@@ -16,9 +16,9 @@ export default function Styles({ data, text, setText, reload }: {
     setBusy(true);
     setNote(null);
     try {
-      await api.saveStyles(text, data.stylesSha);
+      const r = await api.saveStyles(text, data.stylesSha);
       await reload();
-      setNote({ bad: false, text: "Saved. The next Short uses it." });
+      setNote({ bad: false, text: savedText("Saved. The next Short uses it.", r) });
     } catch (e) {
       setNote({ bad: true, text: message(e) });
     } finally {

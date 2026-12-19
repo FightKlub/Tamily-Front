@@ -1,14 +1,14 @@
 "use client";
 import { useState } from "react";
-import { api, message } from "@/lib/api";
+import { api, message, savedText } from "@/lib/api";
 import { approveNeeds, dayLabel, sameEntry, usedBefore } from "@/lib/month";
 import type { Entry, MonthData } from "@/lib/types";
 
 /** One day. The texts are kept in state exactly as typed and sent as they are. */
-export default function EntryForm({ saved, data, edit, setEdit, onSaved, reload, onCreated, queued }: {
+export default function EntryForm({ saved, data, edit, setEdit, onSaved, reload, onStarted, busyWith }: {
   saved: Entry; data: MonthData; edit: Entry; setEdit: (e: Entry) => void;
   onSaved: (entries: Entry[], sha: string) => void; reload: () => Promise<void>;
-  onCreated: () => void; queued: boolean;
+  onStarted: () => void; busyWith: string | null;
 }) {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null);
@@ -42,7 +42,7 @@ export default function EntryForm({ saved, data, edit, setEdit, onSaved, reload,
     const r = await api.saveEntry(entry, data.contentSha);
     onSaved(r.entries, r.sha);
     setDrafted(false);
-    return ok;
+    return savedText(ok, r);
   });
   const draft = () => {
     if ((edit.meaning || edit.translation_en) &&
@@ -55,15 +55,15 @@ export default function EntryForm({ saved, data, edit, setEdit, onSaved, reload,
     });
   };
   const saveName = () => run("name", async () => {
-    await api.saveAuthor({ id: edit.author_id, name_ta: nameTa ?? "" }, data.authorsSha);
+    const r = await api.saveAuthor({ id: edit.author_id, name_ta: nameTa ?? "" }, data.authorsSha);
     await reload();
     setNameTa(null);
-    return "Author's name saved.";
+    return savedText("Author's name saved.", r);
   });
-  const create = () => run("create", async () => {
+  const generate = () => run("create", async () => {
     await api.create(edit.date);
-    onCreated();
-    return "Waiting for the PC worker.";
+    onStarted();
+    return "Started.";
   });
 
   return (
@@ -133,8 +133,8 @@ export default function EntryForm({ saved, data, edit, setEdit, onSaved, reload,
         {!locked && needs.length > 0 && <p className="soft">To approve, add: {needs.join(", ")}.</p>}
         <div className="row">
           {locked ? <>
-            <button type="button" className="main" disabled={changed || queued} onClick={create}>
-              {queued ? "Already in the queue" : "Create Short"}</button>
+            <button type="button" className="main" disabled={changed || !!busyWith} onClick={generate}>
+              Generate</button>
             <button type="button" disabled={!changed} onClick={() => save(edit, "Saved.")}>Save</button>
             <button type="button" onClick={() => save({ ...edit, approved: false },
               "Unlocked. Approve it again when you are done.")}>Unlock to edit</button>
@@ -146,6 +146,8 @@ export default function EntryForm({ saved, data, edit, setEdit, onSaved, reload,
           {changed && <button type="button" onClick={() => setEdit(saved)}>Undo changes</button>}
           {busy === "save" && <span className="soft">Saving…</span>}
         </div>
+        {locked && (changed || busyWith) && <p className="soft">{changed
+          ? "Save your changes before you press Generate." : busyWith}</p>}
       </fieldset>
     </section>
   );

@@ -1,3 +1,4 @@
+// The shapes of the local server's answers (Tamily-back, app/).
 export type Entry = {
   date: string; quote: string; author_id: string; source: string; background: string;
   music: string; layout: string; meaning: string; translation_en: string; approved: boolean;
@@ -15,18 +16,19 @@ export type MonthData = {
   styles: Styles; stylesText: string; stylesSha: string; history: HistoryRow[];
 };
 export type Mode = "create" | "rerender" | "fresh";
+export type RunState = "running" | "done" | "stopped" | "failed" | "stalled";
 export type Run = {
-  id: number; run_key: string | null; kind: string; entry_date: string | null; mode: string | null;
-  shown_state: string; flagged: boolean; note: string | null; actions_url: string | null;
-  started_at: string | null; created_at: string; duration_s: number;
+  run: string; date: string; mode: Mode; state: RunState; flagged: boolean; stopped: string | null;
+  started: string | null; ended: string | null; duration_s: number | null;
 };
 export type StageRow = {
-  id: number; run_id: number; stage_group: string; stage: string; attempt: number;
-  shown_status: string; duration_s: number | null; error: string | null; note: string | null;
-  cause: string | null; fix: string | null; log_tail: string | null; log_url: string | null;
+  group: string; stage: string; attempt: number; status: string; duration_s: number | null;
+  error: string | null; note: string | null; cause: string | null; fix: string | null;
+  log_tail: string | null;
 };
-export type Job = {
-  id: number; entry_date: string; mode: Mode; state: string; run_key: string | null;
-  error: string | null; created_at: string; retry_from: string | null;
+export type RunDetail = Run & { stages: StageRow[]; quote: string };
+/** What there is of one day. `version` changes when the video is made again. */
+export type DayFiles = {
+  date: string; video: boolean; version: string; upload: string | null; check: string | null;
+  music_saved: boolean;
 };
-export type Worker = { name: string; seen_at: string };
