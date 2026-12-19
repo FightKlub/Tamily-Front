@@ -1,12 +1,15 @@
 // Clicks through the whole app in Edge, against the real server in a throwaway copy (WSL, :3010).
 //   npm run build && npm run e2e
 // Only Gemini and the music step are fake (Tamily-back tests/e2e). Nothing of the owner is touched.
+//   npm run e2e -- --real    real Gemini and real music on the GPU, about 12 min, fewer steps
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 
+const REAL = process.argv.includes("--real");
+const LONG = REAL ? 600_000 : 90_000;
 const URL_ = "http://localhost:3010";
 const SHOTS = resolve(process.env.SHOTS ?? "out-e2e");
 mkdirSync(SHOTS, { recursive: true });
@@ -20,7 +23,7 @@ const assets = (d) => JSON.parse(wsl("cat", `${HOME}/store/entries/${d}/assets.j
 
 let server;
 async function serve(how) {
-  server = spawn("wsl", ["-d", "Ubuntu", "--", "bash", `${back}/tests/e2e/serve.sh`, how]);
+  server = spawn("wsl", ["-d", "Ubuntu", "--", "bash", `${back}/tests/e2e/serve.sh`, how, ...(REAL ? ["--real"] : [])]);
   server.stderr.on("data", (d) => /Error|Traceback/.test(d) && console.error(String(d)));
   await new Promise((ok, no) => {
     server.stdout.on("data", (d) => String(d).includes("serving") && ok());
@@ -56,9 +59,9 @@ let answer = true;
 page.on("dialog", (d) => (answer ? d.accept() : d.dismiss()));
 const button = (name) => page.getByRole("button", { name, exact: true });
 const shot = (name) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
-const good = (t) => page.locator(".note.good", { hasText: t }).waitFor();
+const good = (t, timeout = 15_000) => page.locator(".note.good", { hasText: t }).waitFor({ timeout });
 const tab = (name) => page.locator("nav button", { hasText: name }).click();
-const finished = (state, timeout = 90_000) =>
+const finished = (state, timeout = LONG) =>
   page.locator(`section[data-run] .badge.${state}`).first().waitFor({ timeout });
 const pressedRun = async (fn) => { // run the click, wait until the panel shows the new run
   const old = await page.locator("section[data-run]").getAttribute("data-run").catch(() => null);
@@ -107,7 +110,7 @@ try {
     await button("Save name").click();
     await good("name saved");
     await button("Draft with Gemini").click();
-    await good("Draft ready");
+    await good("Draft ready", 120_000);
     await button("Approve and save").click();
     await good("Approved and saved");
     assert.ok(await page.getByLabel("Quote (Tamil)").isDisabled());
@@ -119,7 +122,7 @@ try {
     polls = [];
     await button("Generate").click();
     await page.locator("section[data-run] .badge.running").waitFor();
-    await page.locator("li.step", { hasText: "Make music" }).waitFor({ timeout: 30_000 });
+    await page.locator("li.step", { hasText: "Make music" }).waitFor({ timeout: 90_000 });
     await shot("3-progress");
     await tab("Month");
     assert.ok(await button("Generate").isDisabled());
@@ -128,6 +131,8 @@ try {
     const gaps = polls.slice(2).map((t, i) => t - polls[i + 1]);
     assert.ok(gaps.every((g) => g > 4500 && g < 7500), `poll gaps ${gaps}`);
     made = assets(DAY);
+    if (REAL) console.log("  stages:", (await page.locator(".groups li").allInnerTexts())
+      .map((t) => t.replace(/\s+/g, " ")).join(" | "));
     await page.locator("video").waitFor();
     await shot("4-done");
   });
@@ -195,6 +200,7 @@ try {
     assert.equal(await page.locator("li.step").count(), 0, "no music step in the retry");
     assert.deepEqual(assets("2099-01-01").track, track);
 
+    if (REAL) return;
     await test("music_no_gpu", "failed");
     const gpu = page.locator("article", { hasText: "NVIDIA GPU is not visible" });
     assert.equal(await gpu.count(), 1, "one problem, one card");
@@ -207,10 +213,10 @@ try {
     assert.equal(wsl("cat", `${HOME}/repo/config/history.json`), before, "history untouched");
   });
 
-  await step("a killed run shows stalled", async () => {
+  if (!REAL) await step("a killed run shows stalled", async () => {
     await page.getByLabel("Kind of test").selectOption("");
     await pressedRun(() => button("Start a test run").click());
-    await page.locator("li.step", { hasText: "Make music" }).waitFor({ timeout: 30_000 });
+    await page.locator("li.step", { hasText: "Make music" }).waitFor({ timeout: 90_000 });
     wsl("pkill", "-9", "-f", "fake_agent[.]run");
     await finished("stalled", 15_000);
     await page.getByText("Press Retry stage: it starts again").waitFor();
