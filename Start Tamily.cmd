@@ -7,6 +7,7 @@ if not defined TAMILY_PORT set TAMILY_PORT=3000
 where node >nul 2>nul || (set "WHY=Node.js is not installed. Get it from nodejs.org, then try again." & goto failed)
 
 node scripts\wait.mjs
+if errorlevel 2 (set "WHY=Another program is using port %TAMILY_PORT%. Close it or restart the laptop, then try again." & goto failed)
 if not errorlevel 1 goto open
 
 echo Starting Tamily...
@@ -16,6 +17,7 @@ wsl -d Ubuntu -- true
 if errorlevel 1 (set "WHY=WSL Ubuntu did not start. Restart the laptop, then try again." & goto failed)
 start "Tamily - keep this window open" /min cmd /c scripts\server.cmd
 node scripts\wait.mjs 60
+if errorlevel 2 (set "WHY=Another program is using port %TAMILY_PORT%. Close it or restart the laptop, then try again." & goto failed)
 if errorlevel 1 (set "WHY=The server did not answer. Open the small Tamily window to see why." & goto failed)
 
 :open
