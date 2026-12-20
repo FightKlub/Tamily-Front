@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { api, message, videoUrl } from "@/lib/api";
+import { api, message, savedText, videoUrl } from "@/lib/api";
 import { TRIAL_DATE } from "@/lib/config";
 import type { DayFiles, Mode } from "@/lib/types";
 import { splitUploadText } from "@/lib/upload";
@@ -25,11 +25,21 @@ function Copy({ label, text }: { label: string; text: string }) {
   );
 }
 
+const NO_RERENDER: Record<NonNullable<DayFiles["no_rerender"]>, string> = {
+  music: "Re-render is not possible: the saved music of this Short is gone (it is cleaned up after 7 days). " +
+    "Regenerate fresh makes new music.",
+  text: "Re-render is not possible: you changed the text after this Short was made. Press Generate on this " +
+    "day, or Regenerate fresh. Both make new music.",
+  entry: "This day is not approved now, so it cannot be made again. Approve it first.",
+};
+
 /** The finished Short of a day. Give it a `key` that changes when a run ends, so it reads again. */
-export default function Result({ date, old, busyWith, ownColour, onStarted }: {
+export default function Result({ date, old, busyWith, ownColour, onStarted, offline, stamp = "" }: {
   date: string; old: boolean; busyWith: string | null; ownColour: boolean; onStarted: () => void;
+  offline: boolean; stamp?: string; // `stamp` changes when the entry was saved
 }) {
   const [files, setFiles] = useState<DayFiles | null>(null);
+  const [unread, setUnread] = useState("");
   const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(0);
@@ -37,10 +47,11 @@ export default function Result({ date, old, busyWith, ownColour, onStarted }: {
 
   useEffect(() => {
     let live = true;
-    api.day(date).then((f) => { if (live) setFiles(f); },
-      (e) => { if (live) setNote({ bad: true, text: message(e) }); });
+    if (offline) return; // read again as soon as Tamily answers
+    api.day(date).then((f) => { if (live) { setFiles(f); setUnread(""); } },
+      (e) => { if (live) setUnread(message(e)); });
     return () => { live = false; };
-  }, [date, again]);
+  }, [date, again, offline, stamp]);
 
   async function act(what: () => Promise<string | void>) {
     setBusy(true);
@@ -65,7 +76,7 @@ export default function Result({ date, old, busyWith, ownColour, onStarted }: {
       "The old music will never be used again.")) void redo("fresh");
   };
   const remove = () => {
-    if (!confirm("Delete this video and its upload text from your Videos folder? " +
+    if (!confirm("Delete this video, its upload text and its saved music? " +
       "The entry itself stays.")) return;
     void act(async () => {
       const v = player.current; // Windows cannot delete a file that is still being played
@@ -73,12 +84,11 @@ export default function Result({ date, old, busyWith, ownColour, onStarted }: {
         v.removeAttribute("src");
         v.load();
       }
-      await api.remove(date);
-      return "Deleted.";
+      return savedText("Deleted.", (await api.remove(date)).history);
     });
   };
 
-  if (!files) return note ? <p role="alert" className="note bad">{note.text}</p> : null;
+  if (!files) return unread ? <p role="alert" className="note bad">{unread}</p> : null;
   const said = note && <p role={note.bad ? "alert" : "status"}
     className={`note ${note.bad ? "bad" : "good"}`}>{note.text}</p>;
   if (!files.video) return said;
@@ -105,15 +115,14 @@ export default function Result({ date, old, busyWith, ownColour, onStarted }: {
             <Copy label="Hashtags" text={text.hashtags} />
           </> : files.upload && <Copy label="Upload text" text={files.upload} />}
           <div className="row">
-            <button disabled={off || !files.music_saved} onClick={() => redo("rerender")}>Re-render</button>
-            <button disabled={off} onClick={fresh}>Regenerate fresh</button>
+            <button disabled={off || !!files.no_rerender} onClick={() => redo("rerender")}>Re-render</button>
+            <button disabled={off || files.no_rerender === "entry"} onClick={fresh}>Regenerate fresh</button>
             <button disabled={off} className="danger" onClick={remove}>Delete</button>
           </div>
           {busyWith ? <p className="soft">{busyWith}</p>
-            : files.music_saved ? <p className="soft">Re-render keeps the music and colour and makes the text
+            : !files.no_rerender ? <p className="soft">Re-render keeps the music and colour and makes the text
               and layout again. Regenerate fresh keeps only the text.</p>
-            : <p className="soft">Re-render is not possible: the saved music of this Short is gone (it is cleaned
-              up after 7 days). Regenerate fresh makes new music.</p>}
+            : <p className="soft">{NO_RERENDER[files.no_rerender]}</p>}
         </div>
       </div>
     </section>

@@ -6,7 +6,7 @@ import type { MonthData } from "@/lib/types";
 const COLOUR = /name:\s*"?([^,"}\n]+)"?\s*,\s*hex:\s*"(#[0-9a-fA-F]{6})"/g;
 
 export default function Styles({ data, text, setText, reload }: {
-  data: MonthData; text: string; setText: (t: string) => void; reload: () => Promise<void>;
+  data: MonthData; text: string; setText: (t: string) => void; reload: () => Promise<unknown>;
 }) {
   const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);

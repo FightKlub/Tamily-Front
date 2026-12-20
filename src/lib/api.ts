@@ -45,7 +45,8 @@ export const api = {
   run: (key: string) => get<RunDetail>(`/api/runs/${encodeURIComponent(key)}`),
   day: (d: string) => get<DayFiles>("/api/day", { d }),
   openFolder: (date: string) => post<{ opened: string }>("/api/open_folder", { date }),
-  remove: (date: string) => post<{ deleted: string[] }>("/api/delete", { date }),
+  remove: (date: string) => post<{ deleted: string[]; history: Pick<Saved, "push_note"> }>(
+    "/api/delete", { date }),
 };
 export const videoUrl = (f: DayFiles) => `/api/files/${f.date}/short.mp4?v=${f.version}`;
 

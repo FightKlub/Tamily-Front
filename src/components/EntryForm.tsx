@@ -1,19 +1,26 @@
 "use client";
-import { useState } from "react";
-import { api, message, savedText } from "@/lib/api";
-import { approveNeeds, dayLabel, sameEntry, usedBefore } from "@/lib/month";
+import { useEffect, useRef, useState } from "react";
+import { api, ApiError, message, savedText } from "@/lib/api";
+import { approveNeeds, dayLabel, emptyEntry, sameEntry, usedBefore } from "@/lib/month";
 import type { Entry, MonthData } from "@/lib/types";
 
 /** One day. The texts are kept in state exactly as typed and sent as they are. */
-export default function EntryForm({ saved, data, edit, setEdit, onSaved, reload, onStarted, busyWith }: {
-  saved: Entry; data: MonthData; edit: Entry; setEdit: (e: Entry) => void;
-  onSaved: (entries: Entry[], sha: string) => void; reload: () => Promise<void>;
+export default function EntryForm({ saved, data, edit, setEdit, nameTa, setNameTa, onSaved, reload, onStarted,
+  busyWith }: {
+  saved: Entry; data: MonthData; edit: Entry; setEdit: (e: Entry | null) => void;
+  nameTa: string | null; setNameTa: (n: string | null) => void;
+  onSaved: (month: string, entries: Entry[], sha: string) => void; reload: () => Promise<MonthData>;
   onStarted: () => void; busyWith: string | null;
 }) {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null);
   const [drafted, setDrafted] = useState(false);
-  const [nameTa, setNameTa] = useState<string | null>(null);
+  // an answer can come after another day was opened: it may not touch what is typed there
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
 
   const author = data.authors.find((a) => a.id === edit.author_id);
   const inFile = data.entries.some((e) => e.date === edit.date);
@@ -39,8 +46,19 @@ export default function EntryForm({ saved, data, edit, setEdit, onSaved, reload,
     }
   }
   const save = (entry: Entry, ok: string) => run("save", async () => {
-    const r = await api.saveEntry(entry, data.contentSha);
-    onSaved(r.entries, r.sha);
+    const r = await api.saveEntry(entry, data.contentSha).catch(async (e) => {
+      if (!(e instanceof ApiError) || e.status !== 409) throw e;
+      // the month's file changed meanwhile: go on if this day is still as it was here
+      const now = await reload();
+      const other = now.entries.find((x) => x.date === entry.date) ?? emptyEntry(entry.date);
+      if (!sameEntry(other, saved) && !sameEntry(other, entry) && !(open.current && confirm(
+        `${dayLabel(entry.date)} was also changed somewhere else. Replace that version with yours?`))) {
+        throw new Error("Not saved: this day was also changed somewhere else. Your text is still here.");
+      }
+      return api.saveEntry(entry, now.contentSha);
+    });
+    onSaved(entry.date.slice(0, 7), r.entries, r.sha);
+    if (open.current) setEdit(null);
     setDrafted(false);
     return savedText(ok, r);
   });
@@ -49,15 +67,19 @@ export default function EntryForm({ saved, data, edit, setEdit, onSaved, reload,
       !confirm("Replace the translation and meaning with a new draft?")) return;
     void run("draft", async () => {
       const d = await api.draft(edit.quote, author?.name_en ?? "", edit.source);
-      setEdit({ ...edit, ...d });
+      if (open.current) setEdit({ ...edit, ...d });
       setDrafted(true);
       return "Draft ready. Read and correct it before you approve.";
     });
   };
   const saveName = () => run("name", async () => {
-    const r = await api.saveAuthor({ id: edit.author_id, name_ta: nameTa ?? "" }, data.authorsSha);
+    const r = await api.saveAuthor({ id: edit.author_id, name_ta: nameTa ?? "" }, data.authorsSha)
+      .catch(async (e) => {
+        if (e instanceof ApiError && e.status === 409) await reload(); // the next try can work
+        throw e;
+      });
     await reload();
-    setNameTa(null);
+    if (open.current) setNameTa(null);
     return savedText("Author's name saved.", r);
   });
   const generate = () => run("create", async () => {

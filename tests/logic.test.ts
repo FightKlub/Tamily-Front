@@ -113,6 +113,20 @@ describe("progress", () => {
     expect(b).toMatchObject({ cause: "closed", fix: "Press Retry stage" });
     expect(g[2].stages.at(-1)!.status).toBe("waiting");
   });
+  it("a run stopped by its entry says so and offers no Retry", () => {
+    const why = "entry 2026-12-20 is not approved";
+    const g = P.groupStages({ state: "stopped" }, [
+      row("plan", "load_job", "failed", { error: why })]);
+    expect(P.problemsOf(g, "stopped", "create")).toMatchObject([
+      { error: why, passed: false, retry: false, action: "The run stopped here." }]);
+    expect(P.problemsOf(g, "stopped")[0].fix).toMatch(/Correct the entry/);
+  });
+  it("Retry is not offered when a re-render has no saved music", () => {
+    const g = P.groupStages({ state: "failed" }, [
+      row("assets", "asset_resolver", "failed", { error: "nothing saved", log_tail: "t" })]);
+    expect(P.problemsOf(g, "failed", "rerender")[0].retry).toBe(false);
+    expect(P.problemsOf(g, "failed", "create")[0].retry).toBe(true);
+  });
   it("durations", () => {
     expect([P.duration(null), P.duration(4.4), P.duration(125), P.duration(3720)])
       .toEqual(["", "4 s", "2 min 5 s", "1 h 2 min"]);

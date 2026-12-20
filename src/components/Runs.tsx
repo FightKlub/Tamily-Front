@@ -6,7 +6,7 @@ import { dayLabel } from "@/lib/month";
 import {
   duration, groupStages, isActive, problemsOf, type Problem, progressOf, type Status,
 } from "@/lib/progress";
-import type { Entry, Run } from "@/lib/types";
+import type { Run } from "@/lib/types";
 import type { RunsState } from "@/lib/useRuns";
 import Result from "./Result";
 
@@ -45,8 +45,8 @@ function ProblemCard({ p, onRetry, onStyles }: {
   );
 }
 
-export default function Runs({ state, onPick, refresh, entries, onStyles, busyWith }: {
-  state: RunsState; onPick: (run: string | null) => void; entries: Entry[];
+export default function Runs({ state, onPick, refresh, onStyles, busyWith }: {
+  state: RunsState; onPick: (run: string | null) => void;
   onStyles: () => void; refresh: () => void; busyWith: string | null;
 }) {
   const [error, setError] = useState("");
@@ -69,7 +69,9 @@ export default function Runs({ state, onPick, refresh, entries, onStyles, busyWi
   const groups = run ? groupStages(run, run.stages) : [];
   const prog = progressOf(groups, run?.state);
   const active = run ? isActive(run.state) : false;
-  const problems = problemsOf(groups, run?.state ?? "done");
+  const problems = problemsOf(groups, run?.state ?? "done", run?.mode);
+  // an older run of a day says nothing about the files and music that are there now
+  const newest = !!run && state.runs.find((r) => r.date === run.date)?.run === run.run;
   const row = (r: Run) => <button key={r.run} className="day" aria-current={r.run === run?.run}
     onClick={() => onPick(r.run)}>
     <span>{dayName(r.date)}</span><span className="soft">{clock(r.started)} · {MODES[r.mode] ?? r.mode}</span>
@@ -110,13 +112,13 @@ export default function Runs({ state, onPick, refresh, entries, onStyles, busyWi
           </div>)}
         </div>
         {problems.map((p) => <ProblemCard key={`${run.run}-${p.stage}`} p={p} onStyles={onStyles}
-          onRetry={!active && !busyWith && !p.passed ? () => send(() => api.retry(run.run, p.stage)) : null} />)}
+          onRetry={!active && !busyWith && newest && p.retry ? () => send(() => api.retry(run.run, p.stage)) : null} />)}
       </section> : <p className="soft">{state.ready ? "No runs yet. Press Generate on an approved day."
         : "Loading…"}</p>}
 
-      {run && !active && <Result key={`${run.run}-${run.state}`} date={run.date}
+      {run && !active && newest && <Result key={`${run.run}-${run.state}`} date={run.date}
         old={run.state !== "done"} busyWith={busyWith}
-        ownColour={!!entries.find((e) => e.date === run.date)?.background}
+        ownColour={run.own_colour} offline={state.offline}
         onStarted={() => { onPick(null); refresh(); }} />}
 
       {state.runs.length > 0 && <section className="card stack">

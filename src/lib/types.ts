@@ -26,9 +26,10 @@ export type StageRow = {
   error: string | null; note: string | null; cause: string | null; fix: string | null;
   log_tail: string | null;
 };
-export type RunDetail = Run & { stages: StageRow[]; quote: string };
+export type RunDetail = Run & { stages: StageRow[]; quote: string; own_colour: boolean };
 /** What there is of one day. `version` changes when the video is made again. */
 export type DayFiles = {
   date: string; video: boolean; version: string; upload: string | null; check: string | null;
-  music_saved: boolean;
+  /** Why Re-render is not possible: no saved music, a changed text, or no approved entry. */
+  no_rerender: "music" | "text" | "entry" | null;
 };

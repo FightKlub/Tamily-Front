@@ -20,6 +20,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("month");
   const [data, setData] = useState<{ month: string; value: MonthData } | null>(null);
   const [edit, setEdit] = useState<Entry | null>(null);
+  const [nameTa, setNameTa] = useState<string | null>(null); // an author's name being typed
   const [styles, setStyles] = useState<string | null>(null);
   const [problem, setProblem] = useState<Error | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -35,11 +36,18 @@ export default function App() {
     return () => { live = false; };
   }, [month, tries, runs.offline]);
 
-  const reload = useCallback(async () => setData({ month, value: await api.month(month) }), [month]);
+  const reload = useCallback(async () => {
+    const fresh = await api.month(month);
+    setData((now) => now?.month === month ? { month, value: fresh } : now); // not over another month
+    return fresh;
+  }, [month]);
   const value = data?.month === month ? data.value : null;
   const saved = value?.entries.find((e) => e.date === day) ?? emptyEntry(day);
   const shown = edit?.date === day ? edit : saved;
-  const dirty = !!value && (!sameEntry(saved, shown) || (styles !== null && styles !== value.stylesText));
+  const nameTyped = !!nameTa?.trim()
+    && nameTa !== value?.authors.find((a) => a.id === shown.author_id)?.name_ta;
+  const typed = !sameEntry(saved, shown) || nameTyped;
+  const dirty = !!value && (typed || (styles !== null && styles !== value.stylesText));
 
   useEffect(() => {
     if (!dirty) return;
@@ -48,16 +56,18 @@ export default function App() {
     return () => window.removeEventListener("beforeunload", stop);
   }, [dirty]);
 
-  const leaveDay = () => sameEntry(saved, shown) || confirm(LEAVE);
+  const leaveDay = () => !typed || confirm(LEAVE);
   const openDay = (d: string) => {
     if (d === day || !leaveDay()) return;
     setEdit(null);
+    setNameTa(null);
     setDay(d);
   };
   const openMonth = (by: number) => {
     if (!leaveDay()) return;
     const m = shiftMonth(month, by);
     setEdit(null);
+    setNameTa(null);
     setMonth(m);
     setDay(m === today.slice(0, 7) ? today : `${m}-01`);
   };
@@ -83,8 +93,9 @@ export default function App() {
           Tamily shortcut on your Desktop. This page goes on by itself when it is back.</p>}
         {problem && !runs.offline && <div role="alert" className="note bad row between"><span>{message(problem)}</span>
           <button onClick={() => setTries(tries + 1)}>Try again</button></div>}
+        {runs.error && <p role="alert" className="note bad">{runs.error}</p>}
         {tab === "runs" ? <Runs state={runs} busyWith={busyWith} onPick={setPicked} refresh={runs.refresh}
-          entries={value?.entries ?? []} onStyles={() => setTab("styles")} />
+          onStyles={() => setTab("styles")} />
           : !value ? (!problem && !runs.offline && <p className="soft">Loading…</p>)
           : tab === "styles" ? <Styles data={value} text={styles ?? value.stylesText} setText={setStyles}
             reload={reload} />
@@ -111,14 +122,13 @@ export default function App() {
             </section>
             <div className="stack">
               <EntryForm key={day} saved={saved} data={value} edit={shown} setEdit={setEdit} reload={reload}
-                onStarted={started} busyWith={busyWith}
-                onSaved={(entries, sha) => {
-                  setData({ month, value: { ...value, entries, contentSha: sha } });
-                  setEdit(null);
-                }} />
+                nameTa={nameTa} setNameTa={setNameTa} onStarted={started} busyWith={busyWith}
+                onSaved={(m, entries, sha) => setData((now) => now?.month === m
+                  ? { month: m, value: { ...now.value, entries, contentSha: sha } } : now)} />
               <Result key={`${day}-${lastRun?.run}-${lastRun?.state}`} date={day}
                 old={!!lastRun && lastRun.state !== "done"} busyWith={busyWith}
-                ownColour={!!saved.background} onStarted={started} />
+                ownColour={!!saved.background} onStarted={started}
+                offline={runs.offline} stamp={`${value.contentSha}-${value.authorsSha}`} />
             </div>
           </div>}
       </main>

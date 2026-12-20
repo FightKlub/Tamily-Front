@@ -106,6 +106,30 @@ try {
     assert.equal(await page.getByLabel("Quote (Tamil)").inputValue(), quote);
   });
 
+  await step("a late answer leaves the text typed for another day alone", async () => {
+    const next = new Date(`${month}-27T00:00:00Z`).toLocaleDateString("en-GB",
+      { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+    const source = page.getByLabel("Source");
+    for (const [path, name] of [["draft", "Draft with Gemini"], ["save_entry", "Save"]]) {
+      let free;
+      const held = new Promise((ok) => { free = ok; });
+      await page.route(`**/api/${path}`, async (r) => { await held; await r.continue(); });
+      if (path === "save_entry") await source.fill("Late source");
+      await button(name).click();
+      await page.locator(".day", { hasText: next }).click();
+      await source.fill(`typed during ${path}`);
+      const answered = page.waitForResponse(`**/api/${path}`, { timeout: 120_000 });
+      free();
+      await (await answered).finished();
+      await page.waitForTimeout(500);
+      assert.equal(await source.inputValue(), `typed during ${path}`);
+      await page.unroute(`**/api/${path}`);
+      await page.locator(".day", { hasText: label }).click();
+    }
+    assert.equal(await source.inputValue(), "Late source");
+    assert.equal(await page.getByLabel("Quote (Tamil)").inputValue(), quote);
+  });
+
   await step("author name, draft, approve", async () => {
     await page.locator(".note label", { hasText: "in Tamil" }).locator("input").fill(quote.split(" ").slice(0, 2).join(" "));
     await button("Save name").click();
@@ -190,6 +214,19 @@ try {
     assert.equal(row.status, "discarded");
   });
 
+  await step("after a text change Re-render is off, and says why", async () => {
+    await tab("Month");
+    await page.locator("video").waitFor();
+    assert.ok(await button("Re-render").isEnabled());
+    await button("Unlock to edit").click();
+    await page.getByText("This day is not approved now").waitFor();
+    await page.getByLabel("English translation").fill("Another translation.");
+    await button("Approve and save").click();
+    await page.getByText("you changed the text after this Short was made").waitFor();
+    assert.ok(await button("Re-render").isDisabled() && await button("Regenerate fresh").isEnabled());
+    await tab("Progress");
+  });
+
   await step("a failed render shows its log; Retry stage goes on from there", async () => {
     await page.getByText("Test tools").click();
     const before = wsl("cat", `${HOME}/repo/config/history.json`);
@@ -228,6 +265,15 @@ try {
     wsl("pkill", "-9", "-f", "fake_agent[.]run");
     await finished("stalled", 15_000);
     await page.getByText("Press Retry stage: it starts again").waitFor();
+  });
+
+  if (!REAL) await step("a day without an entry stops, with the fix and no Retry", async () => {
+    await pressedRun(() => page.evaluate((date) => fetch("/api/create", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Tamily": "1" },
+      body: JSON.stringify({ date, mode: "create" }) }), `${month}-27`));
+    await finished("stopped");
+    await page.getByText("Correct the entry on the Month screen").waitFor();
+    assert.equal(await button("Retry stage").count(), 0);
   });
 
   await step("Delete asks first, then removes the files; entry and history stay", async () => {

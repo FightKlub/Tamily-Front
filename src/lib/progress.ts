@@ -1,5 +1,5 @@
 // Turns a run's stages into the progress panel of brief §9.
-import type { Run, RunState, StageRow } from "./types";
+import type { Mode, Run, RunState, StageRow } from "./types";
 
 export type Status = "done" | "running" | "fallback" | "failed" | "stalled" | "waiting" | "skipped";
 export type Stage = {
@@ -53,11 +53,11 @@ export function progressOf(groups: Group[], state?: RunState): { at: number; of:
 
 export type Problem = {
   stage: string; label: string; status: Status; error: string; cause: string; action: string;
-  fix: string; log: string | null; passed: boolean;
+  fix: string; log: string | null; passed: boolean; retry: boolean;
 };
 
 /** One card per problem: a failing music step also fails the stages around it, which is one problem. */
-export function problemsOf(groups: Group[], state: RunState): Problem[] {
+export function problemsOf(groups: Group[], state: RunState, mode?: Mode): Problem[] {
   const rows = groups.flatMap((g) => g.stages);
   // the stage that really ended the run has the log of its crash
   const crashed = rows.some((s) => s.status === "failed" && s.row?.log_tail);
@@ -71,8 +71,9 @@ export function problemsOf(groups: Group[], state: RunState): Problem[] {
     const r = s.row!;
     const stalled = s.status === "stalled";
     // failed, but the run found a way on (another plan, a second render): nothing to do
-    const passed = s.status === "failed" && !s.step
-      && (state !== "failed" || (crashed && !r.log_tail));
+    const ended = state === "stopped" ? s.stage === "load_job" // the entry itself is the problem
+      : state === "failed" && !(crashed && !r.log_tail);
+    const passed = s.status === "failed" && !s.step && !ended;
     const wrapper = groups.flatMap((g) => g.stages).find((x) => x.stage === "asset_resolver");
     return {
       stage: s.stage, label: s.label, status: s.status,
@@ -85,9 +86,12 @@ export function problemsOf(groups: Group[], state: RunState): Problem[] {
       fix: r.fix ?? (flagged && s.stage === "critic"
         ? "Watch the video before you upload it, or make it again."
         : s.status === "fallback" || passed ? "Nothing needed, unless you don't like the result."
+        : state === "stopped" ? "Correct the entry on the Month screen, then press Generate."
         : "Press Retry stage. If it fails again, look at the log."),
       log: r.log_tail ?? (s.step ? wrapper?.row?.log_tail ?? null : null),
       passed,
+      // a re-render without its saved music fails the same way every time
+      retry: !passed && state !== "stopped" && !(mode === "rerender" && s.stage === "asset_resolver"),
     };
   });
 }

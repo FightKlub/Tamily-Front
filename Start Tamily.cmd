@@ -15,6 +15,8 @@ node scripts\build.mjs
 if errorlevel 1 (set "WHY=The app could not be built. The messages above say why." & goto failed)
 wsl -d Ubuntu -- true
 if errorlevel 1 (set "WHY=WSL Ubuntu did not start. Restart the laptop, then try again." & goto failed)
+wsl -d Ubuntu --cd "%~dp0..\Tamily-back" -- bash scripts/app.sh --prepare
+if errorlevel 1 (set "WHY=The server's parts could not be installed. The messages above say why. Is the internet on?" & goto failed)
 start "Tamily - keep this window open" /min cmd /c scripts\server.cmd
 node scripts\wait.mjs 60
 if errorlevel 2 (set "WHY=Another program is using port %TAMILY_PORT%. Close it or restart the laptop, then try again." & goto failed)
