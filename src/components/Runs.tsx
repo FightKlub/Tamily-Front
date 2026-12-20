@@ -93,6 +93,7 @@ export default function Runs({ state, onPick, refresh, entries, onStyles, busyWi
         <p className="soft">{[
           active && `stage ${prog.at} of ${prog.of}`, duration(run.duration_s),
           MODES[run.mode] ?? run.mode, clock(run.started)].filter(Boolean).join(" · ")}</p>
+        {active && <p className="soft">Keep the small Tamily window open until this is finished.</p>}
         {run.stopped && problems.length === 0 && <p className="note bad">{run.stopped}</p>}
         {run.flagged && <p className="note bad">The automatic checks were still unhappy after two retries.
           Watch the video carefully before you upload it.</p>}

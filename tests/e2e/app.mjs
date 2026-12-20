@@ -58,7 +58,8 @@ page.on("request", (r) => r.url().endsWith("/api/runs") && polls.push(Date.now()
 let answer = true;
 page.on("dialog", (d) => (answer ? d.accept() : d.dismiss()));
 const button = (name) => page.getByRole("button", { name, exact: true });
-const shot = (name) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+const shot = (name) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }) // only to look at
+  .catch((e) => console.log(`  no picture ${name}: ${e.message.split("\n")[0]}`));
 const good = (t, timeout = 15_000) => page.locator(".note.good", { hasText: t }).waitFor({ timeout });
 const tab = (name) => page.locator("nav button", { hasText: name }).click();
 const finished = (state, timeout = LONG) =>
@@ -129,11 +130,18 @@ try {
     await tab("Progress");
     await finished("done");
     const gaps = polls.slice(2).map((t, i) => t - polls[i + 1]);
-    assert.ok(gaps.every((g) => g > 4500 && g < 7500), `poll gaps ${gaps}`);
+    // real music: while the model loads (about 20 s) the whole laptop is slow to answer
+    const typical = [...gaps].sort((x, y) => x - y)[Math.floor(gaps.length / 2)];
+    assert.ok(typical > 4500 && typical < 5500 && Math.min(...gaps) > 4500, `poll gaps ${gaps}`);
+    assert.ok(Math.max(...gaps) < (REAL ? 30_000 : 7500), `poll gaps ${gaps}`);
+    console.log(`  updates every ${typical} ms, longest ${Math.max(...gaps)} ms`);
     made = assets(DAY);
     if (REAL) console.log("  stages:", (await page.locator(".groups li").allInnerTexts())
       .map((t) => t.replace(/\s+/g, " ")).join(" | "));
-    await page.locator("video").waitFor();
+    await page.waitForFunction(() => { // the preview shows the text (1 s), not the black fade-in
+      const v = document.querySelector("video");
+      return v && v.readyState >= 2 && !v.seeking && v.currentTime === 1;
+    }, null, { timeout: 60_000 });
     await shot("4-done");
   });
 
@@ -271,7 +279,7 @@ try {
   assert.deepEqual(errors, []);
   console.log(`all ${n} passed; pictures in ${SHOTS}`);
 } catch (e) {
-  await shot("failed").catch(() => {});
+  await shot("failed");
   console.error(e);
   process.exitCode = 1;
 } finally {
