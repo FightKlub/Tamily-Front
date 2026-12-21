@@ -93,7 +93,9 @@ try {
   await step("save writes one commit and the exact bytes", async () => {
     await page.locator(".day", { hasText: label }).click();
     await page.getByLabel("Quote (Tamil)").fill(quote);
-    await page.locator("label", { hasText: "Author" }).locator("select").first().selectOption({ index: 1 });
+    await page.locator("label", { hasText: "Author" }).locator("select").first().selectOption("none");
+    await page.getByText("No author line on the video").waitFor();
+    await page.locator("label", { hasText: "Author" }).locator("select").first().selectOption({ index: 2 }); // the first real author
     await page.getByLabel("Source").fill("Test source");
     const before = Number(git("rev-list", "--count", "HEAD"));
     await button("Save").click();

@@ -52,12 +52,15 @@ export function missingDays(month: string, entries: Entry[], today: string): str
   return daysOf(month).filter((d) => d >= today && !have.has(d));
 }
 
+/** author_id of a day shown without any author line (same word as the pipeline). */
+export const NO_AUTHOR = "none";
+
 /** What is still needed before Approve. */
 export function approveNeeds(e: Entry, authorTa: string): string[] {
   const out: string[] = [];
   if (!e.quote.trim()) out.push("the quote");
   if (!e.author_id) out.push("the author");
-  else if (!authorTa) out.push("the author's name in Tamil");
+  else if (e.author_id !== NO_AUTHOR && !authorTa) out.push("the author's name in Tamil");
   if (!e.translation_en.trim()) out.push("the English translation");
   if (!e.meaning.trim()) out.push("the Tamil meaning");
   return out;

@@ -36,6 +36,7 @@ describe("month", () => {
     const full = { ...entry("2026-12-20", TA), author_id: "x", meaning: TA, translation_en: "T" };
     expect(M.approveNeeds(full, "")).toEqual(["the author's name in Tamil"]);
     expect(M.approveNeeds(full, TA)).toEqual([]);
+    expect(M.approveNeeds({ ...full, author_id: M.NO_AUTHOR }, "")).toEqual([]);
   });
 });
 

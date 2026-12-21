@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, message, savedText } from "@/lib/api";
-import { approveNeeds, dayLabel, emptyEntry, sameEntry, usedBefore } from "@/lib/month";
+import { approveNeeds, dayLabel, emptyEntry, NO_AUTHOR, sameEntry, usedBefore } from "@/lib/month";
 import type { Entry, MonthData } from "@/lib/types";
 
 /** One day. The texts are kept in state exactly as typed and sent as they are. */
@@ -108,10 +108,13 @@ export default function EntryForm({ saved, data, edit, setEdit, nameTa, setNameT
             <select disabled={locked} value={edit.author_id}
               onChange={(e) => { set("author_id")(e); setNameTa(null); }}>
               <option value="">Choose…</option>
+              <option value={NO_AUTHOR}>No author</option>
               {data.authors.map((a) => <option key={a.id} value={a.id}>{a.name_en}</option>)}
             </select></label>
           <label>Source<input value={edit.source} onChange={set("source")} /></label>
         </div>
+        {edit.author_id === NO_AUTHOR &&
+          <p className="soft">No author line on the video or in the upload text.</p>}
         {author && (author.name_ta && nameTa === null
           ? <p className="row"><span className="ta">— {author.name_ta}</span>
             {!locked && <button type="button" onClick={() => setNameTa(author.name_ta)}>Change name</button>}</p>
